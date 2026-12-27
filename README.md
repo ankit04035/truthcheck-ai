@@ -65,9 +65,57 @@ ai-file-resizer/
 
 ## Installation and environment configuration
 
-Follow [SETUP.md](SETUP.md) for Windows and Linux/macOS instructions. Optional environment templates are [frontend/.env.example](frontend/.env.example) and [backend/.env.example](backend/.env.example). No API keys or credentials are required.
+Follow [SETUP.md](SETUP.md) for local Windows and Linux/macOS instructions. Environment templates are in [frontend/.env.example](frontend/.env.example) and [backend/.env.example](backend/.env.example). No API keys or external credentials are required.
 
-The backend accepts `TRUSTCHECK_CORS_ORIGINS` and `TRUSTCHECK_CONFIDENCE_THRESHOLD`. The frontend accepts `VITE_API_URL`, which defaults to `http://127.0.0.1:8000/api` when supplied in `.env`.
+### Environment variables
+
+#### Frontend (`frontend/.env` or Vercel Environment Variables)
+| Variable | Local default | Production value |
+| --- | --- | --- |
+| `VITE_API_URL` | `http://127.0.0.1:8000/api` (dev fallback) | `https://<your-backend-domain>/api` (**required** in production builds) |
+
+#### Backend (`backend/.env` or container host env vars)
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TRUSTCHECK_CORS_ORIGINS` | `https://truthcheck-ai-two.vercel.app,http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed browser origins |
+| `TRUSTCHECK_CORS_ORIGIN_REGEX` | *(empty)* | Optional regex for preview origins (e.g. `^https://truthcheck-ai-[a-z0-9-]+\.vercel\.app$`) |
+| `TRUSTCHECK_CONFIDENCE_THRESHOLD` | `0.75` | Predictions below this confidence display as `UNCERTAIN` |
+| `TRUSTCHECK_DB_PATH` | `backend/app/database/truthcheck.sqlite3` | Optional SQLite file path (point to a persistent disk in containers) |
+
+## Production deployment (Option A: Vercel frontend + containerized FastAPI backend)
+
+This repository uses **Option A** (frontend on Vercel, FastAPI backend on an always-on/container host such as Render, Railway, Fly.io, or Cloud Run) because:
+1. The ML stack (`scikit-learn`, `pandas`, `numpy`, `joblib`) exceeds comfortable serverless bundle sizes and benefits from keeping the pipeline cached in memory.
+2. Saved analysis history uses SQLite (`truthcheck.sqlite3`), which requires a writable persistent filesystem rather than read-only serverless functions.
+
+### 1. Deploy the FastAPI backend
+You can deploy `backend/` using the included [backend/Dockerfile](backend/Dockerfile), [backend/Procfile](backend/Procfile), or the root [render.yaml](render.yaml) Blueprint:
+
+- **Docker**:
+  ```bash
+  cd backend
+  docker build -t truthcheck-ai-api .
+  docker run -p 8000:8000 \
+    -e TRUSTCHECK_CORS_ORIGINS="https://truthcheck-ai-two.vercel.app,http://localhost:5173" \
+    truthcheck-ai-api
+  ```
+- **Render / Railway / PaaS**:
+  - Root directory: `backend`
+  - Build command: `pip install -r requirements.txt`
+  - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+  - Health check path: `/health`
+  - Set `TRUSTCHECK_CORS_ORIGINS=https://truthcheck-ai-two.vercel.app,http://localhost:5173,http://127.0.0.1:5173`
+
+Verify the deployed backend responds with HTTP 200:
+```bash
+curl https://<your-backend-domain>/health
+```
+
+### 2. Configure & redeploy the frontend on Vercel
+1. In the **Vercel Dashboard** for `truthcheck-ai-two`, open **Settings → General** and verify **Root Directory** is `frontend` (with Vite preset, build command `npm run build`, output directory `dist`).
+2. Open **Settings → Environment Variables** and add:
+   - `VITE_API_URL` = `https://<your-backend-domain>/api` (for Production and Preview).
+3. Trigger a **Redeploy** (Vite bakes `VITE_API_URL` into the bundle at build time).
 
 ## Model setup
 
@@ -106,7 +154,7 @@ Local URLs:
 
 ## API
 
-- `GET /api/health` returns service status.
+- `GET /health` and `GET /api/health` return service, model, and SQLite readiness status.
 - `POST /api/predict` accepts `title` and `text`, and returns prediction, confidence, display status, model, counts, signals, and timestamp.
 - `GET /api/model-info` returns the saved model metadata and evaluations.
 - `GET /api/history` lists saved analyses.

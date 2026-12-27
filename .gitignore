@@ -1,6 +1,11 @@
 frontend/node_modules/
 frontend/dist/
 backend/venv/
+backend/.venv/
+backend/app/database/truthcheck.sqlite3
 backend/app/truthcheck.sqlite3
 __pycache__/
 *.pyc
+.env
+.env.*
+!.env.example

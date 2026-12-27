@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: truthcheck-ai-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.2
+      - key: TRUSTCHECK_CORS_ORIGINS
+        value: https://truthcheck-ai-two.vercel.app,http://localhost:5173,http://127.0.0.1:5173
+      - key: TRUSTCHECK_CONFIDENCE_THRESHOLD
+        value: "0.75"

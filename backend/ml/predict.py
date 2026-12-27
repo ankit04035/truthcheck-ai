@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+import math
 import os
 from pathlib import Path
 
@@ -15,17 +17,26 @@ except ImportError:
 
 MODEL_PATH = Path(__file__).resolve().parent / "model" / "fake_news_pipeline.joblib"
 METADATA_PATH = MODEL_PATH.with_name("model_metadata.json")
-CONFIDENCE_THRESHOLD = float(os.getenv("TRUSTCHECK_CONFIDENCE_THRESHOLD", "0.75"))
+
+
+def get_confidence_threshold() -> float:
+    return float(os.getenv("TRUSTCHECK_CONFIDENCE_THRESHOLD", "0.75"))
+
+
+@lru_cache(maxsize=2)
+def _load_cached_model(model_path_str: str, mtime_ns: int):
+    return joblib.load(model_path_str)
 
 
 def load_model():
     if not MODEL_PATH.exists():
         raise FileNotFoundError("The model has not been trained yet. Run python ml/train.py.")
-    return joblib.load(MODEL_PATH)
+    return _load_cached_model(str(MODEL_PATH), MODEL_PATH.stat().st_mtime_ns)
 
 
 def predict(title: str, text: str) -> dict:
     pipeline = load_model()
+    threshold = get_confidence_threshold()
     cleaned = clean_text(f"{title} {text}")
     prediction = int(pipeline.predict([cleaned])[0])
     classifier = pipeline.named_steps["classifier"]
@@ -35,10 +46,10 @@ def predict(title: str, text: str) -> dict:
         confidence = float(probabilities[class_index])
     else:
         decision = float(pipeline.decision_function([cleaned])[0])
-        confidence = 1 / (1 + __import__("math").exp(-abs(decision)))
+        confidence = 1 / (1 + math.exp(-abs(decision)))
         class_index = list(pipeline.classes_).index(prediction)
     predicted_class = int(pipeline.classes_[class_index])
-    display_status = ("LIKELY REAL" if predicted_class else "LIKELY FAKE") if confidence >= CONFIDENCE_THRESHOLD else "UNCERTAIN"
+    display_status = ("LIKELY REAL" if predicted_class else "LIKELY FAKE") if confidence >= threshold else "UNCERTAIN"
 
     vectorizer = pipeline.named_steps["tfidf"]
     vector = vectorizer.transform([cleaned])
@@ -58,7 +69,7 @@ def predict(title: str, text: str) -> dict:
         "important_signals": signals,
         "signals": signals,
         "model": metadata.get("model_name", classifier.__class__.__name__),
-        "threshold": CONFIDENCE_THRESHOLD,
+        "threshold": threshold,
     }
 
 
